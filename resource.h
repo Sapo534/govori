@@ -1,0 +1,11 @@
+#define IDI_APP 101
+#define IDD_MAIN 102
+#define IDC_TITLE 103
+#define IDC_STATUS 104
+#define IDC_SHORTCUT 105
+#define IDC_LANGUAGE 106
+#define IDC_PASTE 107
+#define IDC_RESULT 108
+#define IDC_COPY 109
+#define IDC_TRAY 110
+#define IDC_HINT 111
