@@ -7,7 +7,7 @@ The build requires a CPU with AVX2, BMI2, FMA, and F16C.
 
 ## Run Govori
 
-1. Build `Govori.exe` using the instructions below and place [both model files](#models) alongside it.
+1. Download the **Windows x64** ZIP from [GitHub Releases](https://github.com/Sapo534/govori/releases/latest) and extract it. Both models are included. If you [build from source](#build-from-source), download [both models](#models) separately.
 2. Launch `Govori.exe` and wait for **Ready for dictation**.
 3. Place the cursor in a text field, for example in Notepad. Hold **Ctrl + Alt + D** and start speaking when **Listening...** appears.
 4. Release the shortcut to transcribe the recording. Govori copies the text to the clipboard and pastes it with **Ctrl + V** by default.
