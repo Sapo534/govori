@@ -13,7 +13,7 @@ constexpr UINT WM_DONE = WM_APP + 1, WM_TRAY = WM_APP + 2;
 constexpr UINT TICK = 1, HIDE = 2;
 constexpr wchar_t registry[] = L"Software\\Govori";
 constexpr const char* languages[] = {"ru", "auto", "en"};
-constexpr auto hint = L"Поставьте курсор в поле ввода. Удерживайте сочетание, пока говорите, и отпустите для распознавания.";
+constexpr auto hint = L"Place the cursor in a text field. Hold the shortcut while speaking, then release it to transcribe.";
 
 DWORD setting(const wchar_t* name, DWORD fallback) {
     DWORD value, bytes = sizeof(value);
@@ -190,7 +190,7 @@ struct App {
         tray.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         tray.uCallbackMessage = WM_TRAY;
         tray.hIcon = icon;
-        lstrcpyW(tray.szTip, L"Говори — диктовка");
+        lstrcpyW(tray.szTip, L"Govori - Dictation");
         Shell_NotifyIconW(NIM_ADD, &tray);
 
         LOGFONTW font{};
@@ -213,7 +213,7 @@ struct App {
         SetLayeredWindowAttributes(indicator, 0, 242, LWA_ALPHA);
         SetWindowLongPtrW(indicator, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(statusFont));
 
-        for (const wchar_t* item : {L"Русский", L"Автоопределение", L"Английский"})
+        for (const wchar_t* item : {L"Russian", L"Auto-detect", L"English"})
             SendDlgItemMessageW(hwnd, IDC_LANGUAGE, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
         DWORD lang = setting(L"Language", 0);
         SendDlgItemMessageW(hwnd, IDC_LANGUAGE, CB_SETCURSEL, lang < 3 ? lang : 0, 0);
@@ -238,31 +238,31 @@ struct App {
         if (phase != Phase::ready || choosing || !registered || !down(LOWORD(shortcut))) return;
         target = Destination::current();
         if (!mic.start()) {
-            finish(L"Нет доступа к микрофону. Проверьте настройки Windows.");
+            finish(L"Can't open the microphone. Check Windows settings.");
             return;
         }
         phase = Phase::recording;
         // Changing the focus of our own controls must never generate an automatic paste.
         if (target.window == window) target.window = nullptr;
         controls(false);
-        status(L"Слушаю…", true);
+        status(L"Listening...", true);
         SetTimer(window, TICK, 15, nullptr);
     }
 
     void tick() {
         if (phase == Phase::recording) {
             if (down(LOWORD(shortcut)) && (modifiers() & HIWORD(shortcut)) == HIWORD(shortcut)) {
-                if (!mic.collect()) finish(L"Ошибка записи. Проверьте микрофон.");
+                if (!mic.collect()) finish(L"Recording failed. Check your microphone.");
                 return;
             }
             KillTimer(window, TICK);
             auto audio = mic.finish();
             if (audio.empty()) {
-                finish(L"Нет звука с микрофона.");
+                finish(L"No audio received from the microphone.");
                 return;
             }
             phase = Phase::decoding;
-            status(L"Распознаю…", true);
+            status(L"Transcribing...", true);
             const auto lang = language();
             worker = std::thread([this, data = std::move(audio), lang]() mutable {
                 try {
@@ -276,11 +276,11 @@ struct App {
         }
         if (phase == Phase::copying) {
             if (!copyText(window, lastText)) {
-                if (GetTickCount64() >= deadline) finish(L"Буфер занят. Текст доступен в окне «Говори».");
+                if (GetTickCount64() >= deadline) finish(L"Clipboard busy. Copy the text from Govori.");
                 return;
             }
             if (!autoPaste || !target.window) {
-                finish(L"Скопировано в буфер обмена.");
+                finish(L"Copied to the clipboard.");
                 return;
             }
             clipboardSequence = GetClipboardSequenceNumber();
@@ -289,11 +289,11 @@ struct App {
         }
         if (phase == Phase::pasting) {
             if (clipboardSequence != GetClipboardSequenceNumber() || GetClipboardOwner() != window)
-                finish(L"Буфер изменился. Текст доступен в окне «Говори».");
+                finish(L"Clipboard changed. Copy the text from Govori.");
             else if (!target.matches() || GetTickCount64() >= deadline)
-                finish(L"Текст в буфере. Для вставки нажмите Ctrl+V.");
+                finish(L"Text copied. Press Ctrl+V to paste.");
             else if (!modifiers() && !down(LOWORD(shortcut)) && !down('V'))
-                finish(paste() ? L"Готово" : L"Текст в буфере. Для вставки нажмите Ctrl+V.");
+                finish(paste() ? L"Done" : L"Text copied. Press Ctrl+V to paste.");
         }
     }
 
@@ -302,18 +302,18 @@ struct App {
         if (phase == Phase::loading) {
             if (!ok) {
                 phase = Phase::unavailable;
-                status(L"Не удалось загрузить модели.");
-                SetDlgItemTextW(window, IDC_HINT, L"Распакуйте весь архив. Оба файла .bin должны лежать рядом с Govori.exe. Затем перезапустите программу.");
+                status(L"Could not load the models.");
+                SetDlgItemTextW(window, IDC_HINT, L"Place both model files (.bin) next to Govori.exe, then restart Govori.");
                 return;
             }
             phase = Phase::ready;
             controls(true);
             registered = bind(shortcut);
-            status(registered ? L"Готово к диктовке" : L"Сочетание занято. Выберите другое.");
+            status(registered ? L"Ready for dictation" : L"Shortcut already in use. Choose another.");
         } else if (!ok) {
-            finish(L"Не удалось распознать речь. Попробуйте ещё раз.");
+            finish(L"Transcription failed. Try again.");
         } else if (decoded.empty()) {
-            finish(L"Речь не обнаружена.");
+            finish(L"No speech detected.");
         } else {
             lastText = std::move(decoded);
             SetDlgItemTextW(window, IDC_RESULT, lastText.c_str());
@@ -335,10 +335,10 @@ struct App {
         if (registered) {
             shortcut = combo;
             save(L"Shortcut", shortcut);
-            status(L"Готово к диктовке");
+            status(L"Ready for dictation");
         } else {
             registered = bind(shortcut);
-            status(registered ? L"Сочетание занято. Возвращено прежнее." : L"Сочетание занято. Выберите другое.");
+            status(registered ? L"Shortcut in use. Previous shortcut restored." : L"Shortcut already in use. Choose another.");
         }
         SetDlgItemTextW(window, IDC_SHORTCUT, keyName(shortcut).c_str());
         SetDlgItemTextW(window, IDC_HINT, hint);
@@ -354,7 +354,7 @@ struct App {
         } else if (key != VK_CONTROL && key != VK_MENU && key != VK_SHIFT && key != VK_LWIN && key != VK_RWIN) {
             DWORD combo = MAKELONG(key, modifiers());
             if (valid(combo)) endChoice(combo);
-            else status(L"Недоступное сочетание. Попробуйте другое.");
+            else status(L"Unsupported shortcut. Try another.");
         }
         return true;
     }
@@ -369,8 +369,8 @@ struct App {
             if (event != BN_CLICKED || phase != Phase::ready) break;
             if (registered) UnregisterHotKey(window, 1);
             choosing = true;
-            SetDlgItemTextW(window, IDC_SHORTCUT, L"Нажмите сочетание…");
-            SetDlgItemTextW(window, IDC_HINT, L"Ctrl или Alt + буква, цифра или пробел. Можно добавить Shift или выбрать F1–F11. Esc — отмена.");
+            SetDlgItemTextW(window, IDC_SHORTCUT, L"Press a shortcut...");
+            SetDlgItemTextW(window, IDC_HINT, L"Use Ctrl, Alt, or Win with a letter, number, or Space, or choose a function key. Esc cancels.");
             break;
         case IDC_LANGUAGE:
             if (event == CBN_SELCHANGE) save(L"Language", language());
@@ -380,7 +380,7 @@ struct App {
             save(L"Paste", autoPaste);
             break;
         case IDC_COPY:
-            if (!lastText.empty()) status(copyText(window, lastText) ? L"Скопировано в буфер обмена." : L"Буфер занят. Повторите попытку.");
+            if (!lastText.empty()) status(copyText(window, lastText) ? L"Copied to the clipboard." : L"Clipboard busy. Try again.");
             break;
         case IDC_TRAY:
         case IDCANCEL:
@@ -449,7 +449,7 @@ INT_PTR CALLBACK dialog(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
     HANDLE guard = CreateMutexW(nullptr, FALSE, L"Local\\Govori.App.v1");
     if (guard && GetLastError() == ERROR_ALREADY_EXISTS) {
-        if (auto previous = FindWindowW(L"#32770", L"Говори")) {
+        if (auto previous = FindWindowW(L"#32770", L"Govori")) {
             ShowWindow(previous, SW_RESTORE);
             SetForegroundWindow(previous);
         }
@@ -458,7 +458,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
     int cpu[4];
     __cpuidex(cpu, 7, 0);
     if ((cpu[1] & 0x120) != 0x120) {
-        MessageBoxW(nullptr, L"Для этой сборки нужен процессор с AVX2 и BMI2.", L"Говори", MB_ICONERROR);
+        MessageBoxW(nullptr, L"This build requires a CPU with AVX2 and BMI2.", L"Govori", MB_ICONERROR);
         return 1;
     }
     INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_STANDARD_CLASSES};

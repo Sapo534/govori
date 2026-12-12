@@ -1,63 +1,67 @@
-# Говори
+# Govori
 
-Локальная диктовка для Windows 10/11 x64. Сборка использует CPU с AVX2, BMI2, FMA и F16C.
-Запись и распознавание работают без сети. Оба файла модели должны оставаться рядом с `Govori.exe`.
+Govori is an offline push-to-talk dictation app for Windows 10/11 x64.
+It uses Whisper large-v3-turbo for transcription and Silero VAD to detect speech.
+Russian is the default speech language; English and automatic language detection are also available.
+The build requires a CPU with AVX2, BMI2, FMA, and F16C.
 
-## Запуск
+## Run Govori
 
-1. Распакуйте архив целиком. Запустите `Govori.exe` и дождитесь «Готово к диктовке».
-2. Выберите поле ввода в любом приложении, например в Блокноте.
-3. Удерживайте **Ctrl + Alt + D**. Когда появится «Слушаю…», произнесите фразу.
-4. Отпустите сочетание. После распознавания текст останется в буфере обмена и будет вставлен через **Ctrl + V**.
+1. Build `Govori.exe` using the instructions below and place [both model files](#models) alongside it.
+2. Launch `Govori.exe` and wait for **Ready for dictation**.
+3. Place the cursor in a text field, for example in Notepad. Hold **Ctrl + Alt + D** and start speaking when **Listening...** appears.
+4. Release the shortcut to transcribe the recording. Govori copies the text to the clipboard and pastes it with **Ctrl + V** by default.
 
-Чтобы изменить сочетание, нажмите на кнопку с текущими клавишами и затем нажмите новые.
-Можно назначить, например, Ctrl + пробел, Ctrl + Shift + D или F8. Esc отменяет изменение.
-Для русской речи оставьте язык «Русский». Есть также английский и автоопределение.
-Настройки сохраняются в `HKEY_CURRENT_USER\Software\Govori`.
+To change the shortcut, click the button that shows the current shortcut and press the new keys.
+For example, use **Ctrl + Space**, **Ctrl + Shift + D**, or **F8**. Press **Esc** to cancel the change.
+Settings are saved under `HKEY_CURRENT_USER\Software\Govori`.
 
-«Свернуть в трей» оставляет горячую клавишу активной. Для возврата нажмите на значок
-у часов. Крестик закрывает программу. Одновременно обрабатывается одна диктовка.
-На старом процессоре обработка может занимать десятки секунд.
+Click **Minimize to tray** to hide the window and keep the shortcut active. Click the tray icon to reopen it.
+Closing the window exits the app. Govori processes one recording at a time. On slower CPUs, transcription can take tens of seconds.
 
-## Если что-то пошло не так
+Govori records and transcribes audio in memory without sending it over the network or saving audio files.
+It shows the latest transcription until a new one replaces it or you exit. Windows manages clipboard history.
 
-- Нет звука: проверьте устройство ввода по умолчанию в параметрах звука Windows
-  и разрешите классическим приложениям доступ к микрофону.
-- Текст не вставился: проверьте, что фокус остался в исходном окне, и нажмите Ctrl + V.
-  Автовставка пропускается при смене активного окна или отслеживаемого элемента ввода.
-  Некоторые программы, в том числе запущенные с повышенными правами, могут блокировать Ctrl + V.
-  Последнюю фразу можно скопировать повторно из окна «Говори».
-- Сочетание занято: нажмите кнопку с сочетанием и выберите другое.
-- Текст для важных сообщений стоит проверять: шум, имена и числа могут распознаваться с ошибками.
+### Troubleshooting
 
-Приложение обрабатывает звук в памяти и не создаёт аудиофайлов. Последний текст отображается
-до замены или выхода. Историей буфера обмена управляет Windows.
+- **No audio:** Check the default input device in Windows sound settings and allow desktop apps to access the microphone.
+- **Text was copied but not pasted:** If the active window or focused control changes, Govori keeps the text on the clipboard and skips automatic paste. Some apps, including those running with elevated permissions, can block simulated keystrokes. Press **Ctrl + V** yourself or click **Copy** to copy the latest transcription again.
+- **Shortcut already in use:** Choose a different shortcut.
+- **Transcription errors:** Background noise, names, and numbers can affect accuracy. Review important text before sending it.
 
-## Сборка из исходников
+## Build from source
 
-Нужны CMake 3.24+, Visual Studio 2022 с компонентами C++ для Windows и Windows SDK:
+On Windows, use CMake 3.24+ and Visual Studio 2022 with the **Desktop development with C++** workload and a Windows SDK:
 
 ```powershell
 cmake -S . -B build -A x64
 cmake --build build --config Release --target Govori
 ```
 
-Кросс-сборка на Linux с LLVM-MinGW (каталог `bin` в `PATH`) и Ninja:
+The executable is `build\Release\Govori.exe`.
+
+To cross-compile on Linux, install Ninja and LLVM-MinGW and add LLVM-MinGW's `bin` directory to `PATH`:
 
 ```sh
 cmake -S . -B build-win -G Ninja -DCMAKE_TOOLCHAIN_FILE=mingw.cmake -DCMAKE_BUILD_TYPE=Release
 cmake --build build-win --target Govori
 ```
 
-CMake загружает [whisper.cpp v1.9.2](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.2).
-Положите модели из архива рядом с программой. Источники и SHA-256:
+The executable is `build-win/Govori.exe`. CMake downloads [whisper.cpp v1.9.2](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.2).
 
-- [ggml-large-v3-turbo-q5_0.bin](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin)
-  `394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2`
-- [ggml-silero-v6.2.0.bin](https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin)
-  `2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987`
+## Models
 
-Проверка распознавания русской речи и отсеивания тишины на Linux:
+Download these two files and place them in the directory that contains `Govori.exe`. No network connection is required at runtime.
+
+| File | SHA-256 |
+| --- | --- |
+| [ggml-large-v3-turbo-q5_0.bin](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin) | `394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2` |
+| [ggml-silero-v6.2.0.bin](https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin) | `2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987` |
+
+## Test transcription on Linux
+
+The `speech-check` target tests Russian transcription and verifies that silence produces no text.
+Provide a WAV file containing Russian speech; the example converts it to raw signed 16-bit mono PCM at 16 kHz.
 
 ```sh
 cmake -S . -B build-test -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -65,3 +69,11 @@ cmake --build build-test --target speech-check
 ffmpeg -i phrase.wav -ar 16000 -ac 1 -f s16le phrase.pcm
 build-test/speech-check /path/to/models phrase.pcm
 ```
+
+## License
+
+Govori is licensed under the [GNU General Public License, version 3 only](LICENSE)
+(`GPL-3.0-only`). [whisper.cpp](https://github.com/ggml-org/whisper.cpp/blob/v1.9.2/LICENSE)
+and the [Whisper](https://github.com/openai/whisper/blob/main/LICENSE) and
+[Silero VAD](https://github.com/snakers4/silero-vad/blob/master/LICENSE) models are available
+under their respective MIT licenses.
