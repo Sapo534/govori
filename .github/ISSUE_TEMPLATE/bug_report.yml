@@ -1,0 +1,24 @@
+name: Bug report
+description: Report a problem with Govori
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: Govori version, operating system, and backend
+      description: For Linux include your compositor version. Include your GPU model and driver version if relevant.
+      placeholder: "Example: v1.1.0, Arch Linux with Hyprland 0.57, GigaAM v4 CPU"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Describe what you expected and what happened. For duplicate text, check whether it also appears in Latest transcription.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Diagnostic log
+      description: Reproduce the issue, click Open logs, and paste the relevant lines from govori.log or attach the file. Do not include private dictation or audio.
+      render: text
