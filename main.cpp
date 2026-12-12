@@ -1,7 +1,10 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <intrin.h>
+#include <psapi.h>
+#include "diagnostics.h"
 #include "resource.h"
 #include "microphone.h"
 #include "speech.h"
@@ -14,6 +17,18 @@ constexpr UINT TICK = 1, HIDE = 2;
 constexpr wchar_t registry[] = L"Software\\Govori";
 constexpr const char* languages[] = {"ru", "auto", "en"};
 constexpr auto hint = L"Place the cursor in a text field. Hold the shortcut while speaking, then release it to transcribe.";
+
+std::filesystem::path initializeDiagnostics() {
+    PWSTR localData = nullptr;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &localData))) return {};
+    const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> owner(localData, CoTaskMemFree);
+    try {
+        auto directory = std::filesystem::path(localData) / "Govori" / "Logs";
+        return diagnostics::open(directory / "govori.log") ? directory : std::filesystem::path{};
+    } catch (...) {
+        return {};
+    }
+}
 
 DWORD setting(const wchar_t* name, DWORD fallback) {
     DWORD value, bytes = sizeof(value);
@@ -94,7 +109,10 @@ bool paste() {
     keys[0].ki.wVk = keys[3].ki.wVk = VK_CONTROL;
     keys[1].ki.wVk = keys[2].ki.wVk = 'V';
     keys[2].ki.dwFlags = keys[3].ki.dwFlags = KEYEVENTF_KEYUP;
-    return SendInput(4, keys, sizeof(INPUT)) == 4;
+    const auto sent = SendInput(4, keys, sizeof(INPUT));
+    const auto error = sent == 4 ? ERROR_SUCCESS : GetLastError();
+    diagnostics::log("paste_input sent=", sent, " requested=4 win32_error=", error);
+    return sent == 4;
 }
 
 std::wstring unicode(const std::string& text) {
@@ -142,6 +160,7 @@ struct App {
     Microphone mic;
     std::thread worker;
     std::wstring lastText, decoded;
+    std::filesystem::path logDirectory;
 
     void status(const wchar_t* text, bool popup = false) {
         SetDlgItemTextW(window, IDC_STATUS, text);
@@ -169,7 +188,14 @@ struct App {
     }
 
     bool bind(DWORD combo) {
-        return valid(combo) && RegisterHotKey(window, 1, HIWORD(combo) | MOD_NOREPEAT, LOWORD(combo));
+        if (!valid(combo)) {
+            diagnostics::log("shortcut_invalid");
+            return false;
+        }
+        if (RegisterHotKey(window, 1, HIWORD(combo) | MOD_NOREPEAT, LOWORD(combo))) return true;
+        const auto error = GetLastError();
+        diagnostics::log("shortcut_registration_failed win32_error=", error);
+        return false;
     }
 
     void finish(const wchar_t* message) {
@@ -221,14 +247,19 @@ struct App {
         CheckDlgButton(hwnd, IDC_PASTE, autoPaste ? BST_CHECKED : BST_UNCHECKED);
         shortcut = setting(L"Shortcut", MAKELONG('D', MOD_CONTROL | MOD_ALT));
         SetDlgItemTextW(hwnd, IDC_SHORTCUT, keyName(shortcut).c_str());
+        EnableWindow(GetDlgItem(hwnd, IDC_LOGS), !logDirectory.empty());
         controls(false);
         std::wstring path(32768, 0);
         path.resize(GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size())));
-        worker = std::thread([this, path] {
+        wchar_t cpuOverride[2]{};
+        const bool preferGpu = GetEnvironmentVariableW(L"GOVORI_CPU_ONLY", cpuOverride, 2) != 1 ||
+                               cpuOverride[0] != L'1';
+        worker = std::thread([this, path, preferGpu] {
             try {
-                speech.load(std::filesystem::path(path).parent_path());
+                speech.load(std::filesystem::path(path).parent_path(), preferGpu);
                 PostMessageW(window, WM_DONE, TRUE, 0);
             } catch (...) {
+                diagnostics::log("speech_startup_failed");
                 PostMessageW(window, WM_DONE, FALSE, 0);
             }
         });
@@ -242,6 +273,7 @@ struct App {
             return;
         }
         phase = Phase::recording;
+        diagnostics::log("recording_started");
         // Changing the focus of our own controls must never generate an automatic paste.
         if (target.window == window) target.window = nullptr;
         controls(false);
@@ -257,6 +289,7 @@ struct App {
             }
             KillTimer(window, TICK);
             auto audio = mic.finish();
+            diagnostics::log("recording_finished samples=", audio.size());
             if (audio.empty()) {
                 finish(L"No audio received from the microphone.");
                 return;
@@ -269,6 +302,7 @@ struct App {
                     decoded = unicode(speech.transcribe(std::move(data), languages[lang]));
                     PostMessageW(window, WM_DONE, TRUE, 0);
                 } catch (...) {
+                    diagnostics::log("transcription_failed");
                     PostMessageW(window, WM_DONE, FALSE, 0);
                 }
             });
@@ -276,10 +310,15 @@ struct App {
         }
         if (phase == Phase::copying) {
             if (!copyText(window, lastText)) {
-                if (GetTickCount64() >= deadline) finish(L"Clipboard busy. Copy the text from Govori.");
+                if (GetTickCount64() >= deadline) {
+                    diagnostics::log("clipboard_copy_failed");
+                    finish(L"Clipboard busy. Copy the text from Govori.");
+                }
                 return;
             }
+            diagnostics::log("clipboard_copied");
             if (!autoPaste || !target.window) {
+                diagnostics::log("paste_skipped reason=", autoPaste ? "no_target" : "disabled");
                 finish(L"Copied to the clipboard.");
                 return;
             }
@@ -288,22 +327,35 @@ struct App {
             phase = Phase::pasting;
         }
         if (phase == Phase::pasting) {
-            if (clipboardSequence != GetClipboardSequenceNumber() || GetClipboardOwner() != window)
+            const bool sameTarget = target.matches();
+            if (clipboardSequence != GetClipboardSequenceNumber() || GetClipboardOwner() != window) {
+                diagnostics::log("paste_skipped reason=clipboard_changed");
                 finish(L"Clipboard changed. Copy the text from Govori.");
-            else if (!target.matches() || GetTickCount64() >= deadline)
+            } else if (!sameTarget || GetTickCount64() >= deadline) {
+                diagnostics::log("paste_skipped reason=", sameTarget ? "timeout" : "focus_changed");
                 finish(L"Text copied. Press Ctrl+V to paste.");
-            else if (!modifiers() && !down(LOWORD(shortcut)) && !down('V'))
+            } else if (!modifiers() && !down(LOWORD(shortcut)) && !down('V')) {
                 finish(paste() ? L"Done" : L"Text copied. Press Ctrl+V to paste.");
+            }
         }
     }
 
     void done(bool ok) {
         worker.join();
+        PROCESS_MEMORY_COUNTERS_EX memory{};
+        if (K32GetProcessMemoryInfo(GetCurrentProcess(),
+                reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory))) {
+            diagnostics::log("process_memory stage=", phase == Phase::loading ? "startup" : "transcription",
+                             " working_set_kib=", memory.WorkingSetSize / 1024,
+                             " private_kib=", memory.PrivateUsage / 1024);
+        }
+        if (ok || phase != Phase::loading)
+            SetDlgItemTextW(window, IDC_BACKEND, speech.usingGpu() ? L"Backend: Vulkan GPU" : L"Backend: CPU");
         if (phase == Phase::loading) {
             if (!ok) {
                 phase = Phase::unavailable;
-                status(L"Could not load the models.");
-                SetDlgItemTextW(window, IDC_HINT, L"Place both model files (.bin) next to Govori.exe, then restart Govori.");
+                status(L"Could not start the speech engine.");
+                SetDlgItemTextW(window, IDC_HINT, L"Keep the models and bundled DLLs next to Govori.exe. See the logs for details.");
                 return;
             }
             phase = Phase::ready;
@@ -382,6 +434,12 @@ struct App {
         case IDC_COPY:
             if (!lastText.empty()) status(copyText(window, lastText) ? L"Copied to the clipboard." : L"Clipboard busy. Try again.");
             break;
+        case IDC_LOGS:
+            if (reinterpret_cast<INT_PTR>(ShellExecuteW(window, L"open", logDirectory.c_str(),
+                                                       nullptr, nullptr, SW_SHOWNORMAL)) <= 32) {
+                MessageBoxW(window, L"Could not open the diagnostic log folder.", L"Govori", MB_ICONERROR);
+            }
+            break;
         case IDC_TRAY:
         case IDCANCEL:
             if (Shell_NotifyIconW(NIM_MODIFY, &tray) || Shell_NotifyIconW(NIM_ADD, &tray))
@@ -396,6 +454,8 @@ struct App {
         if (phase == Phase::recording) mic.finish();
         speech.stopping = true;
         if (worker.joinable()) worker.join();
+        speech.close();
+        diagnostics::log("session_ended");
         Shell_NotifyIconW(NIM_DELETE, &tray);
         DestroyWindow(indicator);
         DeleteObject(titleFont);
@@ -455,9 +515,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
         }
         return 0;
     }
+    app.logDirectory = initializeDiagnostics();
+    OSVERSIONINFOW os{sizeof(os)};
+    using VersionFunction = LONG (WINAPI*)(OSVERSIONINFOW*);
+    if (const auto version = reinterpret_cast<VersionFunction>(
+            GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"))) version(&os);
+    diagnostics::log("session_started app_version=", GOVORI_VERSION, " os=", os.dwMajorVersion,
+                     ".", os.dwMinorVersion, ".", os.dwBuildNumber,
+                     " logical_cpus=", std::thread::hardware_concurrency());
     int cpu[4];
     __cpuidex(cpu, 7, 0);
     if ((cpu[1] & 0x120) != 0x120) {
+        diagnostics::log("unsupported_cpu missing=avx2_or_bmi2");
         MessageBoxW(nullptr, L"This build requires a CPU with AVX2 and BMI2.", L"Govori", MB_ICONERROR);
         return 1;
     }

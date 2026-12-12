@@ -1,12 +1,15 @@
 #include "microphone.h"
+#include "diagnostics.h"
 #include <utility>
 
 Microphone::~Microphone() { close(); }
 
 bool Microphone::start() {
     const WAVEFORMATEX format{WAVE_FORMAT_PCM, 1, 16000, 32000, 2, 16, 0};
-    if (waveInOpen(&device, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR)
+    if (const auto error = waveInOpen(&device, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL)) {
+        diagnostics::log("microphone_error operation=open winmm_result=", error);
         return false;
+    }
     head = 0;
     samples.clear();
     for (auto& buffer : queue) {
@@ -14,12 +17,16 @@ bool Microphone::start() {
         h = {};
         h.lpData = reinterpret_cast<char*>(buffer.pcm);
         h.dwBufferLength = sizeof(buffer.pcm);
-        if (waveInPrepareHeader(device, &h, sizeof(h)) || waveInAddBuffer(device, &h, sizeof(h))) {
+        auto error = waveInPrepareHeader(device, &h, sizeof(h));
+        if (!error) error = waveInAddBuffer(device, &h, sizeof(h));
+        if (error) {
+            diagnostics::log("microphone_error operation=queue_initial_buffer winmm_result=", error);
             close();
             return false;
         }
     }
-    if (waveInStart(device)) {
+    if (const auto error = waveInStart(device)) {
+        diagnostics::log("microphone_error operation=start winmm_result=", error);
         close();
         return false;
     }
@@ -37,7 +44,8 @@ bool Microphone::collect() {
         auto& buffer = queue[head];
         append(buffer);
         buffer.header.dwBytesRecorded = 0;
-        if (waveInAddBuffer(device, &buffer.header, sizeof(WAVEHDR))) {
+        if (const auto error = waveInAddBuffer(device, &buffer.header, sizeof(WAVEHDR))) {
+            diagnostics::log("microphone_error operation=requeue_buffer winmm_result=", error);
             close();
             return false;
         }
@@ -53,6 +61,7 @@ std::vector<float> Microphone::finish() {
         for (size_t i = 0; i < queue.size(); ++i)
             append(queue[(head + i) % queue.size()]);
     } else {
+        diagnostics::log("microphone_error operation=reset winmm_result=", error);
         samples.clear();
     }
     close();

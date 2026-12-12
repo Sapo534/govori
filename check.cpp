@@ -10,6 +10,7 @@ int main(int argc, char** argv) {
     }
     Speech engine;
     engine.load(argv[1]);
+    std::cerr << "Transcription backend: " << (engine.usingGpu() ? "Vulkan GPU" : "CPU") << '\n';
     std::ifstream input(argv[2], std::ios::binary);
     std::vector<float> samples;
     int16_t value;

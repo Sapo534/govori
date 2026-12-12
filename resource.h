@@ -9,3 +9,5 @@
 #define IDC_COPY 109
 #define IDC_TRAY 110
 #define IDC_HINT 111
+#define IDC_BACKEND 112
+#define IDC_LOGS 113
