@@ -12,14 +12,22 @@ FONT 10, "Segoe UI"
 BEGIN
     ICON IDI_APP, -1, 15, 12, 22, 22
     LTEXT "Govori", IDC_TITLE, 42, 9, 114, 20
+#ifdef GOVORI_GIGAAM
+    RTEXT "GigaAM v4", -1, 152, 15, 142, 12
+#else
     RTEXT "Whisper large-v3-turbo", -1, 152, 15, 142, 12
+#endif
     RTEXT "", IDC_BACKEND, 152, 28, 142, 12
     LTEXT "Loading models...", IDC_STATUS, 15, 41, 280, 14
     LTEXT "Place the cursor in a text field. Hold the shortcut while speaking, then release it to transcribe.", IDC_HINT, 15, 56, 280, 27
     LTEXT "Keyboard shortcut", -1, 15, 88, 114, 13
     PUSHBUTTON "", IDC_SHORTCUT, 132, 83, 162, 21
     LTEXT "Speech language", -1, 15, 117, 114, 14
+#ifdef GOVORI_GIGAAM
+    LTEXT "Russian / English (auto)", IDC_LANGUAGE, 132, 117, 162, 14
+#else
     COMBOBOX IDC_LANGUAGE, 132, 115, 162, 80, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
+#endif
     AUTOCHECKBOX "Paste text automatically (Ctrl+V)", IDC_PASTE, 15, 141, 279, 14
     LTEXT "Latest transcription", -1, 15, 168, 275, 12
     EDITTEXT IDC_RESULT, 15, 183, 279, 34, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL

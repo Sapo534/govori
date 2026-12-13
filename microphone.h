@@ -14,11 +14,12 @@ public:
 private:
     struct Buffer {
         WAVEHDR header{};
-        short pcm[1600]{};
+        short pcm[3200]{};
     };
     HWAVEIN device{};
     std::array<Buffer, 32> queue{};
     size_t head{};
+    WORD channels{};
     std::vector<float> samples;
     void append(const Buffer& buffer);
     void close();

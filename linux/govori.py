@@ -283,6 +283,9 @@ class Window(QWidget):
 
 
 def load_engine(models):
+    shared = Path(__file__).resolve().parent.parent / "gigaam"
+    if shared.is_dir():
+        sys.path.insert(0, str(shared))
     from engine import Speech
     return Speech(models)
 

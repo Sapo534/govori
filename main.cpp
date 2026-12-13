@@ -239,10 +239,12 @@ struct App {
         SetLayeredWindowAttributes(indicator, 0, 242, LWA_ALPHA);
         SetWindowLongPtrW(indicator, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(statusFont));
 
+#ifndef GOVORI_GIGAAM
         for (const wchar_t* item : {L"Russian", L"Auto-detect", L"English"})
             SendDlgItemMessageW(hwnd, IDC_LANGUAGE, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
         DWORD lang = setting(L"Language", 0);
         SendDlgItemMessageW(hwnd, IDC_LANGUAGE, CB_SETCURSEL, lang < 3 ? lang : 0, 0);
+#endif
         autoPaste = setting(L"Paste", 1) != 0;
         CheckDlgButton(hwnd, IDC_PASTE, autoPaste ? BST_CHECKED : BST_UNCHECKED);
         shortcut = setting(L"Shortcut", MAKELONG('D', MOD_CONTROL | MOD_ALT));
@@ -273,6 +275,9 @@ struct App {
             return;
         }
         phase = Phase::recording;
+#ifdef GOVORI_GIGAAM
+        deadline = GetTickCount64() + 120000;
+#endif
         diagnostics::log("recording_started");
         // Changing the focus of our own controls must never generate an automatic paste.
         if (target.window == window) target.window = nullptr;
@@ -283,7 +288,11 @@ struct App {
 
     void tick() {
         if (phase == Phase::recording) {
-            if (down(LOWORD(shortcut)) && (modifiers() & HIWORD(shortcut)) == HIWORD(shortcut)) {
+            bool held = down(LOWORD(shortcut)) && (modifiers() & HIWORD(shortcut)) == HIWORD(shortcut);
+#ifdef GOVORI_GIGAAM
+            held = held && GetTickCount64() < deadline;
+#endif
+            if (held) {
                 if (!mic.collect()) finish(L"Recording failed. Check your microphone.");
                 return;
             }
@@ -349,13 +358,22 @@ struct App {
                              " working_set_kib=", memory.WorkingSetSize / 1024,
                              " private_kib=", memory.PrivateUsage / 1024);
         }
-        if (ok || phase != Phase::loading)
+        if (ok || phase != Phase::loading) {
+#ifdef GOVORI_GIGAAM
+            SetDlgItemTextW(window, IDC_BACKEND, speech.usingGpu() ? L"Backend: DirectML (GPU + CPU)" : L"Backend: CPU");
+#else
             SetDlgItemTextW(window, IDC_BACKEND, speech.usingGpu() ? L"Backend: Vulkan GPU" : L"Backend: CPU");
+#endif
+        }
         if (phase == Phase::loading) {
             if (!ok) {
                 phase = Phase::unavailable;
                 status(L"Could not start the speech engine.");
+#ifdef GOVORI_GIGAAM
+                SetDlgItemTextW(window, IDC_HINT, L"Extract the complete archive. Keep the models and runtime folders next to Govori.exe.");
+#else
                 SetDlgItemTextW(window, IDC_HINT, L"Keep the models and bundled DLLs next to Govori.exe. See the logs for details.");
+#endif
                 return;
             }
             phase = Phase::ready;
@@ -365,7 +383,11 @@ struct App {
         } else if (!ok) {
             finish(L"Transcription failed. Try again.");
         } else if (decoded.empty()) {
+#ifdef GOVORI_GIGAAM
+            finish(speech.emptyMessage());
+#else
             finish(L"No speech detected.");
+#endif
         } else {
             lastText = std::move(decoded);
             SetDlgItemTextW(window, IDC_RESULT, lastText.c_str());
@@ -377,8 +399,12 @@ struct App {
     }
 
     UINT language() const {
+#ifdef GOVORI_GIGAAM
+        return 1;
+#else
         UINT index = static_cast<UINT>(SendDlgItemMessageW(window, IDC_LANGUAGE, CB_GETCURSEL, 0, 0));
         return index < 3 ? index : 0;
+#endif
     }
 
     void endChoice(DWORD combo) {
@@ -453,6 +479,9 @@ struct App {
         if (registered) UnregisterHotKey(window, 1);
         if (phase == Phase::recording) mic.finish();
         speech.stopping = true;
+#ifdef GOVORI_GIGAAM
+        if (worker.joinable()) speech.cancel();
+#endif
         if (worker.joinable()) worker.join();
         speech.close();
         diagnostics::log("session_ended");
@@ -523,6 +552,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
     diagnostics::log("session_started app_version=", GOVORI_VERSION, " os=", os.dwMajorVersion,
                      ".", os.dwMinorVersion, ".", os.dwBuildNumber,
                      " logical_cpus=", std::thread::hardware_concurrency());
+#ifndef GOVORI_GIGAAM
     int cpu[4];
     __cpuidex(cpu, 7, 0);
     if ((cpu[1] & 0x120) != 0x120) {
@@ -530,6 +560,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
         MessageBoxW(nullptr, L"This build requires a CPU with AVX2 and BMI2.", L"Govori", MB_ICONERROR);
         return 1;
     }
+#endif
     INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_STANDARD_CLASSES};
     InitCommonControlsEx(&controls);
     HWND main = CreateDialogW(instance, MAKEINTRESOURCEW(IDD_MAIN), nullptr, dialog);

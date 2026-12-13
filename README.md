@@ -10,7 +10,7 @@ It currently runs on the CPU with two ONNX Runtime threads. The Windows build st
 
 On x86-64 Linux with Hyprland 0.57+ in Lua configuration mode, PipeWire, `wl-clipboard`,
 and Python 3.11–3.14 with `venv`, extract the Linux archive from
-[GitHub Releases](https://github.com/Sapo534/govori/releases/latest) and run these commands
+[GitHub Releases](https://github.com/Sapo534/govori/releases/tag/v1.1.0) and run these commands
 from the extracted directory. The same commands work from a source checkout.
 
 ```sh
@@ -39,11 +39,10 @@ The logs contain timings, input levels, and outcomes; they never store the audio
 
 ## Windows
 
-The [Windows x64 release](https://github.com/Sapo534/govori/releases/tag/v1.0.0) uses Whisper
-large-v3-turbo and Silero VAD. Russian is the default; English and automatic detection are also available.
-It requires a CPU with AVX2, BMI2, FMA, and F16C.
+The [Windows x64 release](https://github.com/Sapo534/govori/releases/tag/v1.2.0) uses
+GigaAM v4 E2E CTC (INT8) and Silero VAD for offline Russian and English dictation.
 
-1. Extract the **Windows x64** ZIP. Both models are included. If you [build from source](#build-from-source), download [both models](#models) separately.
+1. Extract the **Windows x64** ZIP. Keep the `models` and `runtime` folders next to `Govori.exe`.
 2. Launch `Govori.exe` and wait for **Ready for dictation**.
 3. Place the cursor in a text field, for example in Notepad. Hold **Ctrl + Alt + D** and start speaking when **Listening...** appears.
 4. Release the shortcut to transcribe the recording. Govori copies the text to the clipboard and pastes it with **Ctrl + V** by default.
@@ -51,6 +50,9 @@ It requires a CPU with AVX2, BMI2, FMA, and F16C.
 To change the shortcut, click the button that shows the current shortcut and press the new keys.
 For example, use **Ctrl + Space**, **Ctrl + Shift + D**, or **F8**. Press **Esc** to cancel the change.
 Settings are saved under `HKEY_CURRENT_USER\Software\Govori`.
+
+The archive includes Python and both models. If the engine cannot start on a fresh Windows
+installation, run the included Microsoft **VC_redist.x64.exe** and restart Govori.
 
 Click **Minimize to tray** to hide the window and keep the shortcut active. Click the tray icon to reopen it.
 Closing the window exits the app. Govori processes one recording at a time. On slower CPUs, transcription can take tens of seconds.
@@ -60,13 +62,11 @@ It shows the latest transcription until a new one replaces it or you exit. Windo
 
 ### GPU acceleration
 
-The Windows Vulkan backend is available from source and has not been validated on native Windows.
-GPU-enabled builds prefer a discrete GPU when one is available. The
-main window shows **Backend: Vulkan GPU** or **Backend: CPU**. Govori falls back to the CPU
-if the Vulkan driver or optional backend DLL is missing, no compatible GPU is found, or GPU
-transcription fails. The microphone and speech detector still run on the CPU.
+GigaAM tries DirectML on a supported DirectX 12 GPU and falls back to the CPU. The main window
+shows **Backend: DirectML (GPU + CPU)** when the provider is active, or **Backend: CPU**.
+DirectML may place some operators on the CPU. The microphone and speech detector run on the CPU.
 
-Install a current Vulkan-capable graphics driver. To compare GPU and CPU behavior, close Govori
+Install a current graphics driver from the GPU vendor. To compare GPU and CPU behavior, close Govori
 and launch it from PowerShell with `GOVORI_CPU_ONLY=1`:
 
 ```powershell
@@ -85,7 +85,7 @@ Remove the override with `Remove-Item Env:GOVORI_CPU_ONLY` and restart Govori to
 
 ### Report a bug
 
-In Windows builds from source, reproduce the problem and click **Open logs**. The folder is `%LOCALAPPDATA%\Govori\Logs`.
+Reproduce the problem and click **Open logs**. The folder is `%LOCALAPPDATA%\Govori\Logs`.
 Open `govori.log` and attach the relevant excerpt to a [GitHub issue](https://github.com/Sapo534/govori/issues/new?template=bug_report.yml).
 Include your steps, the Govori version, the backend shown in the window, and your GPU driver version
 if applicable. For duplicate text, say whether it also appears in **Latest transcription**.
@@ -95,39 +95,55 @@ and clipboard/paste outcomes. They do not include audio, transcription text, cli
 or window titles. Govori does not upload logs. At 512 KiB, the current log is rotated to
 `govori.previous.log`; only one previous log is kept.
 
-## Build from source
+## Build the Windows frontend
 
 On Windows, use CMake 3.24+ and Visual Studio 2022 with the **Desktop development with C++** workload
-and a Windows SDK. For the default GPU build, also install the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home)
-with `glslc` and SPIRV-Headers, then open a new terminal so `VULKAN_SDK` is set.
-Building the Vulkan shaders can require several gigabytes of RAM. Use a single build job on a
-memory-constrained machine.
+and a Windows SDK:
 
 ```powershell
 cmake -S . -B build -A x64
 cmake --build build --config Release --target Govori --parallel 1
 ```
 
-The executable and companion DLLs are in `build\bin\Release`. Keep them together.
-To build without Vulkan or the Vulkan SDK, configure with `-DGOVORI_VULKAN=OFF`. That CPU-only
-build places the executable in `build\Release`.
+The executable is `build\Release\Govori.exe`. You can drop it into a copy of the release archive's
+extracted directory to use its bundled runtime and models.
 
-To cross-compile a CPU-only build on Linux, install Ninja and LLVM-MinGW and add LLVM-MinGW's `bin`
-directory to `PATH`:
+To cross-compile on Linux, install Ninja and LLVM-MinGW and add LLVM-MinGW's `bin` directory to `PATH`:
 
 ```sh
-cmake -S . -B build-win -G Ninja -DCMAKE_TOOLCHAIN_FILE=mingw.cmake -DCMAKE_BUILD_TYPE=Release -DGOVORI_VULKAN=OFF
+cmake -S . -B build-win -G Ninja -DCMAKE_TOOLCHAIN_FILE=mingw.cmake -DCMAKE_BUILD_TYPE=Release
 cmake --build build-win --target Govori
 ```
 
-The executable is `build-win/Govori.exe`. To cross-compile with Vulkan, set `-DGOVORI_VULKAN=ON`
-and point CMake at the target Vulkan headers and x64 import library (`Vulkan_INCLUDE_DIR` and
-`Vulkan_LIBRARY`), the host `glslc` (`Vulkan_GLSLC_EXECUTABLE`), and the SPIRV-Headers CMake package
-(`SPIRV-Headers_DIR`). The GPU build output is in `build-win/bin`.
+The executable is `build-win/Govori.exe`. To recreate the release directory, download the official
+[Python 3.13.15 embeddable package](https://www.python.org/ftp/python/3.13.15/python-3.13.15-embed-amd64.zip)
+and fetch the pinned Windows wheels:
+
+```sh
+python3 -m pip download --only-binary=:all: --platform win_amd64 \
+  --python-version 3.13 --implementation cp --abi cp313 \
+  -r windows/requirements.txt -d wheels
+python3 windows/stage.py --exe build-win/Govori.exe \
+  --python-zip python-3.13.15-embed-amd64.zip --wheels wheels \
+  --models ~/.local/share/govori-linux/models --output Govori-Windows
+```
+
+`--models` can also point to the models folder from the Linux release archive (`linux/models`).
+For redistribution, include `--llvm-license` for LLVM-MinGW builds. The official
+[Microsoft Visual C++ x64 Redistributable](https://aka.ms/vc14/vc_redist.x64.exe) can be included
+unmodified via `--vc-redist`.
+
+## Legacy Whisper build
+
+The [Windows v1.0.0 release](https://github.com/Sapo534/govori/releases/tag/v1.0.0) remains available.
+To build Whisper from source, configure Windows with `-DGOVORI_WINDOWS_GIGAAM=OFF`.
+To enable its experimental Vulkan backend, also set `-DGOVORI_VULKAN=ON` and use a Vulkan SDK
+with `glslc` and SPIRV-Headers. The Vulkan build output is in `build\bin\Release` with Visual Studio,
+or `build-win/bin` with Ninja. Keep all companion DLLs together.
 
 CMake downloads [whisper.cpp v1.9.2](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.2).
 
-## Models
+### Whisper models
 
 Download these two files and place them in the directory that contains `Govori.exe`. No network connection is required at runtime.
 
@@ -136,7 +152,7 @@ Download these two files and place them in the directory that contains `Govori.e
 | [ggml-large-v3-turbo-q5_0.bin](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin) | `394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2` |
 | [ggml-silero-v6.2.0.bin](https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin) | `2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987` |
 
-## Test transcription on Linux
+### Test Whisper transcription on Linux
 
 The `speech-check` target tests Russian transcription and verifies that silence produces no text.
 Provide a WAV file containing Russian speech; the example converts it to raw signed 16-bit mono PCM at 16 kHz.

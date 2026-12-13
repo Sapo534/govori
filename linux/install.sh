@@ -48,7 +48,7 @@ download "$silero/silero_vad.onnx" "$models/silero/silero_vad.onnx" f6f4407b41e0
 download "$silero/config.json" "$models/silero/config.json" 1094039d370c82889582ba739a3d1caac5754c8b3a17a66a534200c9f72086e2
 download "$silero/LICENSE.txt" "$models/silero/LICENSE.txt" 2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b
 
-install -m 0644 "$source_dir"/{govori,desktop,engine}.py "$prefix/app/"
+install -m 0644 "$source_dir"/{govori,desktop}.py "$source_dir/../gigaam/engine.py" "$prefix/app/"
 install -m 0644 "$source_dir/../icon.svg" "$prefix/"
 install -m 0755 "$source_dir/launcher.sh" "$prefix/govori"
 

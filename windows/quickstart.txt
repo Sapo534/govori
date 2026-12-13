@@ -1,0 +1,23 @@
+Govori — offline push-to-talk dictation for Windows 10/11 x64
+
+1. Extract the complete ZIP. Keep the models and runtime folders next to Govori.exe.
+2. Launch Govori.exe and wait for "Ready for dictation."
+3. Focus a text field. Hold Ctrl + Alt + D and speak when "Listening..." appears.
+4. Release the shortcut. Govori copies and pastes the transcription by default.
+
+The hotkey is configurable. GigaAM v4 recognizes Russian and English automatically.
+If the engine cannot start on a fresh Windows installation, install Microsoft's
+x64 Visual C++ Redistributable (VC_redist.x64.exe) and restart Govori.
+No Python installation, account, API key, or network connection is needed at runtime.
+
+The app tries DirectML and falls back to CPU. To force CPU, close Govori, then run:
+    $env:GOVORI_CPU_ONLY = '1'
+    .\Govori.exe
+Remove the override with Remove-Item Env:GOVORI_CPU_ONLY before the next restart.
+
+Open logs shows local timings, microphone levels, and paste results.
+Logs do not contain audio or transcripts.
+
+Govori is GPL-3.0-only. See LICENSE.txt and the third-party licenses included
+in the runtime and models directories.
+Source: https://github.com/Sapo534/govori/releases/tag/v1.2.0
